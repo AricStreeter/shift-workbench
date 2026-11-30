@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corner Exit Workbench</title>
+<style>
+:root{color-scheme:light;--paper:#f6f5ef;--ink:#152732;--muted:#52656c;--line:#c9d1c9;--green:#00776c;--orange:#a84126}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.48 system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:clamp(18px,5vw,58px)}header{border-top:5px solid var(--ink);padding:17px 0 20px}h1{font:700 clamp(2.35rem,6vw,4rem)/1.02 Georgia,serif;letter-spacing:-.055em;margin:0 0 12px}p{margin:.4em 0 0;color:var(--muted)}.tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:20px}button,select,input{font:inherit}button,select{min-height:44px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink);padding:8px 12px}button{cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid var(--green);outline-offset:3px}.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:14px;align-items:start}label{font-size:.9rem;font-weight:650;display:block}label select,label input{width:100%;margin-top:7px}input[type=number]{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;min-height:44px;padding:8px 10px}input[type=range]{accent-color:var(--green);height:24px}output{color:var(--green);font-variant-numeric:tabular-nums}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));margin:20px 0 14px;border-block:1px solid var(--line);gap:10px}.metrics div{padding:10px 0}.metrics b{display:block;font:700 clamp(1.4rem,3vw,2rem)/1.2 Georgia,serif}.metrics span,.legend,.caption,.readout{font-size:.83rem;color:var(--muted)}.chart{background:#fff;border:1px solid var(--line);border-radius:8px;margin:12px 0;padding:12px 9px 3px}.legend{display:flex;flex-wrap:wrap;gap:12px;margin:0 5px 6px}.legend span::before{content:'';display:inline-block;width:16px;border-top:3px solid var(--swatch);margin-right:5px;vertical-align:middle}.legend span.dashed::before{border-top-style:dashed}.readout{display:block;min-height:2.7em;margin:6px 5px}.caption{margin-top:12px}canvas{display:block;width:100%;height:clamp(150px,23vw,205px);touch-action:pan-y}footer{border-top:1px solid var(--line);margin-top:22px;padding-top:8px;font-size:.83rem}a{color:var(--green)}[hidden]{display:none!important}
+</style>
+<main>
+<header><h1>Does the exit pay back?</h1><p>Compare two lines at GingerMan or test how horsepower and drafting change the gap down a straight.</p></header>
+<nav class="tabs" aria-label="Comparison mode"><button type="button" data-mode="ginger" aria-pressed="true">GingerMan traces</button><button type="button" data-mode="custom" aria-pressed="false">Custom straight</button><button type="button" data-mode="draft" aria-pressed="false">Drafting</button></nav>
+<section id="ginger">
+<div class="controls">
+<label>GingerMan example<select id="example"><option value="fast">Faster corner</option><option value="long">Onto the longest straight</option></select></label>
+<label>Time given up by exit <output id="debtValue"></output><input id="debt" type="range" min="0" max="0.120" step="0.001" value="0.020"></label>
+</div>
+<p class="caption">The slider changes the time gap at the exit marker. It uses the same modeled speeds downstream.</p>
+</section>
+<section id="custom" hidden>
+<div class="controls">
+<label>Baseline exit speed (mph)<input id="speed" type="number" min="20" max="115" step="1" value="60"></label>
+<label>Exit speed advantage (mph)<input id="gain" type="number" min="0" max="10" step="0.5" value="2"></label>
+<label>Distance to braking (ft)<input id="length" type="number" min="100" max="3000" step="50" value="300"></label>
+<label>Baseline wheel horsepower<input id="power" type="number" min="75" max="650" step="5" value="250"></label>
+<label>Car weight (lb)<input id="weight" type="number" min="1600" max="5500" step="50" value="2500"></label>
+</div>
+</section>
+<section id="draft" hidden>
+<div class="controls">
+<label>Draft scenario<select id="draftType"><option value="follow">Follow draft, then pull out</option><option value="side">Late side draft</option></select></label>
+<label>Lead car drag change (%)<input id="leadDrag" type="number" min="-50" max="50" step="1" value="0"></label>
+<label>Trailing car drag change (%)<input id="trailDrag" type="number" min="-50" max="50" step="1" value="-20"></label>
+<label><span id="draftPointLabel">Pull out at (% of straight)</span><input id="draftPoint" type="number" min="0" max="100" step="1" value="66.666667"></label>
+<label>Trailing car exit speed (mph)<input id="draftSpeed" type="number" min="20" max="115" step="1" value="80"></label>
+<label>Lead car speed advantage (mph)<input id="draftGain" type="number" min="0" max="10" step=".5" value="2"></label>
+<label>Distance to braking (ft)<input id="draftLength" type="number" min="100" max="3000" step="50" value="1200"></label>
+</div>
+<p class="caption">Changes are relative to clean-air drag. The draft or overlap is imposed over the chosen interval. The model does not predict where the cars would overlap.</p>
+</section>
+<div class="metrics" id="metrics" aria-live="polite"></div>
+<div class="chart">
+<div class="legend" id="legend"></div>
+<canvas id="speedChart" tabindex="0" aria-label="Speed versus distance. Use the arrow keys to inspect values."></canvas>
+<canvas id="timeChart" tabindex="0" aria-label="Cumulative time delta versus distance. Use the arrow keys to inspect values."></canvas>
+<div class="readout" id="readout" role="status"></div>
+</div>
+<footer>
+<p id="method"></p>
+<p><strong>Model credits.</strong> The GingerMan presets display results from a Python adaptation of Michael Halkiopoulos’s <a href="https://github.com/mc12027/OpenLAP-Lap-Time-Simulator">OpenLAP</a> MATLAB simulator, released under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL v3</a>. The Custom straight and Drafting tabs use this workbench’s straight-line calculation.</p>
+<p><strong>Research reference.</strong> Danny Nowlan’s <a href="https://www.chassissim.com/wp-content/uploads/CSim_laptime_sim_approach.pdf">ChassisSim paper on lap-time simulation</a> informed a separate exploratory load-transfer study for the article. The workbench uses no ChassisSim code.</p>
+</footer>
+</main>
+<script id="traceData" type="application/json">{"fast":{"debt":0.01259,"rows":[[0.0,82.053485,83.854463,0.0],[1.311269,82.07975,83.97739,-0.000891],[3.31089,82.17563,84.167352,-0.002313],[5.310511,82.435057,84.461998,-0.003753],[7.310132,82.78287,84.823811,-0.005183],[9.309753,83.177373,85.218893,-0.006592],[11.309375,83.590977,85.420365,-0.007944],[13.308996,84.006366,85.442936,-0.00905],[15.308617,84.417297,85.8349,-0.010018],[17.308238,84.827248,86.213154,-0.010954],[19.307859,85.205186,86.541862,-0.011849],[21.30748,85.386417,86.835904,-0.01272],[23.307101,85.413296,87.160342,-0.013735],[25.306722,85.85486,87.516921,-0.01479],[27.306344,86.304154,87.881223,-0.015778],[29.305965,86.74864,88.271397,-0.016709],[31.305586,87.188255,88.689975,-0.017604],[33.305207,87.62294,89.107809,-0.018475],[35.304828,88.05268,89.52381,-0.019326],[37.304449,88.47766,89.890806,-0.020147],[39.30407,88.898287,90.222829,-0.020917],[41.303691,89.30015,90.531479,-0.02163],[43.303313,89.68383,90.829647,-0.022286],[45.302934,90.073042,91.150083,-0.022895],[47.302555,90.441525,91.459662,-0.023464],[49.302176,90.813306,91.787033,-0.024],[51.301797,91.180959,92.120717,-0.024512],[53.301418,91.573653,92.488891,-0.025004],[55.301039,91.980206,92.878537,-0.025481],[57.30066,92.383416,93.262678,-0.025944],[59.300281,92.785318,93.657172,-0.026397],[61.299903,93.183491,94.048061,-0.026842],[63.299524,93.577959,94.435364,-0.027279],[65.299145,93.968907,94.819214,-0.02771],[67.298766,94.356352,95.199219,-0.028133],[69.298387,94.740117,95.575126,-0.028549],[71.298008,95.119621,95.946761,-0.028958],[73.297629,95.494656,96.313954,-0.02936],[75.29725,95.863923,96.666112,-0.029753],[77.296872,96.198489,96.98207,-0.030134],[79.296493,96.514257,97.278657,-0.030504],[81.296114,96.854008,97.601459,-0.030863],[83.295735,97.1868,97.917506,-0.031212],[85.295356,97.526075,98.241011,-0.03155],[87.294977,97.86357,98.563206,-0.031879],[89.294598,98.176291,98.859798,-0.032199],[91.294219,98.514095,99.190098,-0.032511],[93.293841,98.847568,99.510997,-0.032817],[95.293462,99.159806,99.808554,-0.033114],[97.293083,99.449371,100.082679,-0.033403],[99.292704,99.771744,100.391901,-0.033684],[101.292325,100.091683,100.704959,-0.033959],[103.291946,100.408479,101.015257,-0.034228],[105.291567,100.722134,101.322518,-0.034494],[107.291188,101.032409,101.626505,-0.034755],[109.290809,101.339001,101.680823,-0.034985],[109.7,101.234591,101.506465,-0.034992]]},"long":{"debt":0.017647,"rows":[[0.0,62.915804,63.583828,0.0],[1.738524,63.300445,63.972534,-0.000945],[3.738145,63.751006,64.425236,-0.00201],[5.737766,64.191571,64.86522,-0.003055],[7.737387,64.563063,65.23267,-0.004079],[9.737009,64.903033,65.252707,-0.004916],[11.73663,65.112308,65.455726,-0.005555],[13.736251,65.26321,65.737894,-0.006209],[15.735872,65.403405,66.060499,-0.007077],[17.735493,65.767027,66.003244,-0.007865],[19.735114,65.825283,66.025846,-0.008306],[21.734735,65.955338,66.123846,-0.008687],[23.734356,66.253916,66.401381,-0.009019],[25.733977,66.467751,66.578952,-0.009303],[27.733599,66.708938,66.78217,-0.00953],[29.73322,66.997107,67.034619,-0.009699],[31.732841,67.331553,67.335521,-0.009816],[33.732462,67.693058,67.663972,-0.009885],[35.732083,68.022299,67.955103,-0.009906],[37.731704,68.381141,68.278587,-0.00988],[39.731325,68.757749,68.621771,-0.00981],[41.730946,69.160721,68.99439,-0.009703],[43.730568,69.522273,69.323033,-0.009559],[45.730189,69.949717,69.725184,-0.009383],[47.72981,70.447272,70.203784,-0.009184],[49.729431,70.917904,70.656196,-0.008967],[51.729052,71.378106,71.100454,-0.008735],[53.728673,71.847604,71.557527,-0.00849],[55.728294,72.324291,72.025275,-0.008238],[57.727915,72.796525,72.491827,-0.007982],[59.727537,73.226852,72.919485,-0.007725],[61.727158,73.666526,73.360127,-0.00747],[63.726779,74.14234,73.83972,-0.00722],[65.7264,74.651675,74.354619,-0.006976],[67.726021,75.182238,74.891717,-0.006741],[69.725642,75.761683,75.477325,-0.006515],[71.725263,76.339647,76.059403,-0.006296],[73.724884,76.908142,76.632625,-0.006083],[75.724505,77.467073,77.19614,-0.005877],[77.724127,78.014922,77.749565,-0.005678],[79.723748,78.551669,78.291755,-0.005486],[81.723369,79.078083,78.823432,-0.0053],[83.72299,79.594276,79.344719,-0.00512],[85.722611,80.100534,79.855907,-0.004946],[87.722232,80.597627,80.357776,-0.004778],[89.721853,81.085905,80.850685,-0.004615],[91.721474,81.565393,81.334664,-0.004457],[93.721096,82.036153,81.809781,-0.004304],[95.720717,82.49832,82.276176,-0.004155],[97.720338,82.952246,82.734208,-0.004011],[99.719959,83.398362,83.184257,-0.003871],[101.71958,83.839553,83.627655,-0.003734],[103.719201,84.276535,84.066801,-0.0036],[105.718822,84.708999,84.501387,-0.003469],[107.718443,85.136925,84.931393,-0.003341],[109.718065,85.328296,85.357053,-0.003251],[111.717686,85.317636,85.314974,-0.003268],[113.717307,85.727607,85.530304,-0.003172],[115.716928,86.135116,85.939355,-0.003053],[117.716549,86.537711,86.344257,-0.002936],[119.71617,86.935525,86.74433,-0.002821],[121.715791,87.32869,87.139708,-0.002709],[123.715412,87.717537,87.530725,-0.002599],[125.715033,88.102113,87.917429,-0.002491],[127.714655,88.482374,88.299775,-0.002386],[129.714276,88.858435,88.67781,-0.002282],[131.713897,89.232172,89.052369,-0.00218],[133.713518,89.604564,89.425573,-0.00208],[135.713139,89.976031,89.797845,-0.001981],[137.71276,90.346318,90.168928,-0.001883],[139.712381,90.715069,90.538467,-0.001786],[141.712002,91.082176,90.906352,-0.00169],[143.711624,91.447674,91.272619,-0.001596],[145.711245,91.811403,91.637109,-0.001503],[147.710866,92.172821,91.999278,-0.00141],[149.710487,92.531689,92.358904,-0.001319],[151.710108,92.887342,92.715941,-0.00123],[153.709729,93.239703,93.069664,-0.001141],[155.70935,93.588904,93.420206,-0.001054],[157.708971,93.935015,93.767638,-0.000969],[159.708593,94.278079,94.112003,-0.000884],[161.708214,94.618333,94.453539,-0.000801],[163.707835,94.955542,94.792171,-0.000719],[165.707456,95.289376,95.127478,-0.000639],[167.707077,95.620048,95.459601,-0.00056],[169.706698,95.947806,95.788789,-0.000482],[171.706319,96.272693,96.115169,-0.000405],[173.70594,96.594204,96.438428,-0.000329],[175.705561,96.912297,96.758238,-0.000255],[177.705183,97.226753,97.074382,-0.000182],[179.704804,97.537461,97.38675,-0.000111],[181.704425,97.844696,97.695615,-4e-05],[183.704046,98.148708,98.001231,2.9e-05],[185.703667,98.449595,98.303696,9.7e-05],[187.703288,98.747323,98.602976,0.000164],[189.702909,99.041874,98.899054,0.000229],[191.70253,99.333277,99.191959,0.000294],[193.702152,99.621627,99.481787,0.000358],[195.701773,99.907126,99.768741,0.00042],[197.701394,100.189947,100.052995,0.000482],[199.701015,100.470264,100.334723,0.000543],[201.700636,100.748239,100.614087,0.000602],[203.700257,101.024049,100.891266,0.000661],[205.699878,101.297849,101.166416,0.000719],[207.699499,101.569748,101.439645,0.000776],[209.699121,101.840002,101.71121,0.000832],[211.698742,102.108661,101.981162,0.000887],[213.698363,102.375581,102.249358,0.000941],[215.697984,102.640864,102.515898,0.000995],[217.697605,102.904674,102.780949,0.001047],[219.697226,103.167249,103.044748,0.001099],[221.696847,103.428871,103.307578,0.001151],[223.696468,103.689655,103.569295,0.001201],[225.696089,103.949918,103.830246,0.001251],[227.695711,104.209572,104.090581,0.0013],[229.695332,104.46887,104.350555,0.001349],[231.694953,104.728066,104.610422,0.001397],[233.694574,104.987117,104.870138,0.001445],[235.694195,105.24595,105.129632,0.001492],[237.693816,105.504628,105.388965,0.001539],[239.693437,105.762971,105.647957,0.001585],[241.693058,106.02082,105.906451,0.001631],[243.69268,106.278347,106.164617,0.001677],[245.692301,106.236787,106.272967,0.001677],[247.691922,106.261657,106.23229,0.001666],[249.691543,106.520884,106.407399,0.001706],[251.691164,106.779847,106.666716,0.00175],[253.690785,107.03845,106.925672,0.001795],[255.690406,107.296612,107.184184,0.001839],[257.690027,107.554226,107.442146,0.001882],[259.689649,107.811243,107.699509,0.001925],[261.68927,108.067609,107.956219,0.001968],[263.688891,108.323231,108.212181,0.002011],[265.688512,108.577951,108.467241,0.002053],[267.688133,108.83179,108.721416,0.002095],[269.687754,109.084626,108.974749,0.002136],[271.687375,109.336078,109.226786,0.002178],[273.686996,109.586029,109.477317,0.002218],[275.686617,109.83444,109.726302,0.002259],[277.686239,110.081389,109.973819,0.002299],[279.68586,110.326905,110.219898,0.002338],[281.685481,110.571152,110.464703,0.002377],[283.685102,110.814133,110.708237,0.002416],[285.684723,111.055711,110.950363,0.002454],[287.684344,111.295803,111.190998,0.002493],[289.683965,111.534375,111.430108,0.00253],[291.683586,111.771407,111.667763,0.002568],[293.683208,112.006987,111.90396,0.002605],[295.682829,112.241191,112.138775,0.002641],[297.68245,112.474048,112.372238,0.002677],[299.682071,112.705412,112.604201,0.002713],[301.681692,112.935268,112.83465,0.002749],[303.681313,113.163822,113.063793,0.002784],[305.680934,113.391101,113.291732,0.002819],[307.680555,113.616844,113.518192,0.002853],[309.680177,113.841044,113.743101,0.002887],[311.679798,114.063689,113.966447,0.002921],[313.679419,114.284767,114.188219,0.002954],[315.67904,114.504462,114.408601,0.002987],[317.678661,114.722865,114.627684,0.003019],[319.678282,114.939872,114.845363,0.003052],[321.677903,115.155344,115.0615,0.003083],[323.677524,115.369161,115.275976,0.003115],[325.677145,115.581228,115.488694,0.003146],[327.676767,115.791532,115.699643,0.003177],[329.676388,116.000231,115.90898,0.003208],[331.676009,116.207403,116.116783,0.003238],[333.67563,116.412801,116.322806,0.003268],[335.675251,116.616237,116.52686,0.003297],[337.674872,116.817858,116.729092,0.003326],[339.674493,117.017878,116.929718,0.003355],[341.674114,117.2164,117.128838,0.003384],[343.673736,117.413448,117.32648,0.003412],[345.673357,117.609114,117.522734,0.003441],[347.672978,117.803605,117.717806,0.003468],[349.672599,117.996941,117.911718,0.003496],[351.67222,118.188931,118.104279,0.003523],[353.671841,118.379441,118.295353,0.00355],[355.671462,118.568423,118.484895,0.003577],[357.671083,118.755905,118.67293,0.003603],[359.670705,118.941934,118.859508,0.00363],[361.670326,119.126511,119.044628,0.003656],[363.669947,119.309645,119.2283,0.003681],[365.669568,119.491323,119.410511,0.003707],[367.669189,119.671624,119.591339,0.003732],[369.66881,119.850624,119.770861,0.003757],[371.668431,120.028147,119.948902,0.003782],[373.668052,120.204151,120.125419,0.003806],[375.667673,120.37874,120.300516,0.00383],[377.667295,120.552043,120.474322,0.003854],[379.666916,120.724247,120.647024,0.003878],[381.666537,120.895481,120.818752,0.003902],[383.666158,121.065751,120.989513,0.003925],[385.665779,121.234979,121.159226,0.003948],[387.6654,121.288961,121.327691,0.003963],[389.665021,121.228391,121.267079,0.003951],[391.664642,121.275748,121.206322,0.003947],[393.664264,121.446182,121.369219,0.00397],[395.663885,121.616178,121.539388,0.003994],[397.663506,121.785757,121.709141,0.004017],[399.663127,121.954941,121.878497,0.00404],[401.662748,122.123792,122.04752,0.004063],[403.662369,122.292347,122.216246,0.004086],[405.66199,122.460549,122.384618,0.004108],[407.661611,122.628403,122.552641,0.004131],[409.661233,122.796018,122.720426,0.004153],[411.660854,122.963484,122.88806,0.004176],[413.660475,123.130909,123.055653,0.004198],[415.660096,123.298338,123.223249,0.00422],[417.659717,123.465838,123.390916,0.004242],[419.659338,123.633456,123.558701,0.004264],[421.658959,123.801092,123.726572,0.004286],[423.65858,123.968668,123.894432,0.004308],[425.658201,124.136164,124.062209,0.004329],[427.657823,124.303515,124.229842,0.004351],[429.657444,124.470673,124.397278,0.004372],[431.657065,124.63752,124.564403,0.004393],[433.656686,124.803942,124.731101,0.004414],[435.656307,124.96988,124.897314,0.004435],[437.655928,125.135255,125.062962,0.004456],[439.655549,125.300027,125.228005,0.004476],[441.65517,125.46431,125.392557,0.004497],[443.654792,125.628181,125.556696,0.004517],[445.654413,125.791661,125.720444,0.004537],[447.654034,125.954746,125.883793,0.004557],[449.653655,126.117439,126.04675,0.004577],[451.653276,126.279727,126.209301,0.004597],[453.652897,126.441626,126.371461,0.004617],[455.652518,126.603251,126.533346,0.004636],[457.652139,126.764561,126.69494,0.004656],[459.65176,126.925398,126.856075,0.004675],[461.651382,127.085741,127.016714,0.004694],[463.651003,127.245501,127.176769,0.004713],[465.650624,127.404614,127.336175,0.004732],[467.650245,127.563098,127.494949,0.004751],[469.649866,127.720878,127.653019,0.00477],[471.649487,127.877863,127.81029,0.004788],[473.649108,128.034032,127.966744,0.004807],[475.648729,128.189349,128.122344,0.004825],[477.648351,128.343899,128.277176,0.004843],[479.647972,128.497865,128.431421,0.004861],[481.647593,128.651256,128.585096,0.004879],[483.647214,128.803884,128.738063,0.004897],[485.646835,128.955707,128.890224,0.004915],[487.646456,129.106828,129.04168,0.004932],[489.646077,129.25733,129.192515,0.00495],[491.645698,129.407279,129.342794,0.004967],[493.64532,129.55672,129.492563,0.004984],[495.644941,129.705676,129.641846,0.005001],[497.644562,129.854205,129.790699,0.005018],[499.644183,130.002342,129.939158,0.005035],[501.643804,130.150103,130.087239,0.005052],[503.643425,130.297467,130.234921,0.005068],[505.643046,130.444386,130.382155,0.005085],[507.642667,130.590725,130.528808,0.005101],[509.642288,130.736435,130.674829,0.005117],[511.64191,130.881581,130.820284,0.005133],[513.641531,131.026141,130.965151,0.005149],[515.641152,131.170076,131.109391,0.005165],[517.640773,131.313253,131.252871,0.005181],[519.640394,131.455557,131.395476,0.005196],[521.640015,131.597082,131.5373,0.005212],[523.639636,131.738088,131.678603,0.005227],[525.639257,131.878703,131.819512,0.005243],[527.638879,132.01883,131.959933,0.005258],[529.6385,132.158381,132.099774,0.005273],[531.638121,132.297328,132.23901,0.005288],[533.637742,132.435768,132.377738,0.005303],[535.637363,132.573805,132.51606,0.005317],[537.636984,132.711353,132.653892,0.005332],[539.636605,132.848249,132.791069,0.005347],[541.636226,132.984475,132.927575,0.005361],[543.635848,133.120074,133.063452,0.005375],[545.635469,133.255015,133.198669,0.00539],[547.63509,133.389313,133.333241,0.005404],[549.634711,133.523004,133.467204,0.005418],[551.634332,133.656064,133.600536,0.005432],[553.633953,133.788484,133.733224,0.005446],[555.633574,133.920306,133.865313,0.005459],[557.633195,134.051603,133.996876,0.005473],[559.632816,134.182431,134.127968,0.005487],[561.632438,134.312801,134.2586,0.0055],[563.632059,134.44268,134.388739,0.005514],[565.63168,134.572046,134.518364,0.005527],[567.631301,134.700884,134.647459,0.00554],[569.630922,134.829174,134.776004,0.005553],[571.630543,134.956923,134.904008,0.005566],[573.630164,135.08417,135.031507,0.005579],[575.629785,135.210978,135.158566,0.005592],[577.629407,135.337446,135.285283,0.005605],[579.629028,135.463622,135.411707,0.005618],[581.628649,135.589413,135.537744,0.00563],[583.2,135.687882,135.636405,0.00564]]}}</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const dataset = JSON.parse($('traceData').textContent);
+const ink = '#152732', green = '#00776c', orange = '#a84126', muted = '#52656c';
+const speedChart = $('speedChart'), timeChart = $('timeChart');
+let mode = 'ginger', view, cursor = null;
+const plus = (v, digits=3) => (v > 0 ? '+' : '') + (Math.abs(v) < .0005 ? 0 : v).toFixed(digits);
+const interp = (rows, x, i) => {
+  let right = rows.findIndex(row => row[0] >= x);
+  if (right < 0) return rows.at(-1)[i];
+  if (right === 0) return rows[0][i];
+  const a = rows[right-1], b = rows[right];
+  return a[i] + (b[i]-a[i]) * (x-a[0]) / (b[0]-a[0]);
+};
+function setMetrics(items) {
+  $('metrics').replaceChildren(...items.map(([value,label]) => {
+    const div = document.createElement('div'), b = document.createElement('b'), span = document.createElement('span');
+    b.textContent = value; span.textContent = label; div.append(b,span); return div;
+  }));
+}
+function ginger() {
+  const model = dataset[$('example').value], debt = Number($('debt').value);
+  $('debtValue').textContent = debt.toFixed(3) + ' s';
+  const rows = model.rows.map(([x,v1,v2,delta]) => [x,v1,v2,delta+debt]);
+  const end = rows.at(-1)[3];
+  let cross;
+  for (let i=1;i<rows.length;i++) {
+    const a=rows[i-1], b=rows[i];
+    if (a[3]>0 && b[3]<=0) { cross=a[0]+(b[0]-a[0])*a[3]/(a[3]-b[3]); break; }
+  }
+  setMetrics([[plus(model.rows[0][2]-model.rows[0][1],2)+' mph','Speed advantage at exit'],
+    [plus(end)+' s','Time delta at braking'],
+    [cross === undefined ? (debt === 0 ? 'Even at exit' : 'No crossing') : Math.round(cross)+' m','First time the gap closes']]);
+  $('method').textContent = 'OpenLAP · Quaife gearbox-study car. The plotted window starts at the exit comparison point and ends at the baseline braking reference. Candidate lines are exploratory. Negative time delta means the exit-biased line is ahead.';
+  return {rows, unit:'m', names:['Baseline','Exit-biased line'], extra:false};
+}
+function simulate(mph,hp,length,weight,count,dragProfile=()=>1) {
+  let speed=mph*.44704, time=0;
+  const ds=length*.3048/count, mass=weight*.45359237;
+  const rows=[[0,mph,0]];
+  for(let i=1;i<=count;i++) {
+    const drag=dragProfile((i-.5)/count);
+    const accel=v=>(hp*745.699872/v-.39*drag*v*v)/mass-.015*9.80665;
+    const mid=Math.sqrt(speed*speed+accel(speed)*ds);
+    const end=Math.sqrt(speed*speed+2*accel(mid)*ds);
+    time+=2*ds/(speed+end); speed=end;
+    rows.push([length*i/count,speed/.44704,time]);
+  }
+  return rows;
+}
+function read(id) {
+  const e=$(id), value=e.valueAsNumber;
+  return e.value!=='' && Number.isFinite(value) && value>=Number(e.min) && value<=Number(e.max) ? value : null;
+}
+function custom() {
+  const speed=read('speed'), gain=read('gain'), length=read('length'), power=read('power'), weight=read('weight');
+  $('method').textContent='Flat straight-line model with constant wheel power, aerodynamic drag and rolling resistance. The clock starts with both cars even at exit and stops at the same position for each car. Negative delta means reaching a given distance sooner than the faster-exit car.';
+  if ([speed,gain,length,power,weight].includes(null)) {
+    setMetrics([['—','Enter values within the input limits']]); return null;
+  }
+  const count=Math.ceil(length*.3048/.45);
+  const fast=simulate(speed+gain,power,length,weight,count), slow=simulate(speed,power,length,weight,count);
+  let lo=power, hi=power;
+  if (gain>0) {
+    hi=power+50;
+    while(simulate(speed,hi,length,weight,count).at(-1)[2]>fast.at(-1)[2]) hi=power+2*(hi-power);
+    for(let i=0;i<35;i++) {
+      const mid=(lo+hi)/2;
+      if(simulate(speed,mid,length,weight,count).at(-1)[2]>fast.at(-1)[2]) lo=mid;
+      else hi=mid;
+    }
+  }
+  const match=simulate(speed,hi,length,weight,count);
+  setMetrics([[(hi-power).toFixed(1)+' hp','Extra wheel horsepower to tie'],
+    [(slow.at(-1)[2]-fast.at(-1)[2]).toFixed(3)+' s','Gap with equal power'],
+    [plus(match.at(-1)[1]-fast.at(-1)[1],1)+' mph','Extra-power car’s speed difference at braking']]);
+  const rows=slow.map(([x,v,t],i)=>[x,v,fast[i][1],t-fast[i][2],match[i][1],match[i][2]-fast[i][2]]);
+  return {rows,unit:'ft',names:['Slower exit','Faster exit','Slower exit + power'],extra:true};
+}
+function draft() {
+  const side=$('draftType').value==='side';
+  $('draftPointLabel').textContent=side?'Overlap starts at (% of straight)':'Pull out at (% of straight)';
+  $('method').textContent='Flat straight-line sensitivity · 2,500 lb and 250 wheel hp per car. Each curve compares elapsed times to the same distance. The model uses fixed drag changes in the selected interval and omits downforce, yaw, and wake variation with spacing.';
+  const v=read('draftSpeed'), gain=read('draftGain'), length=read('draftLength');
+  const lead=read('leadDrag'), trail=read('trailDrag'), point=read('draftPoint');
+  if ([v,gain,length,lead,trail,point].includes(null)) {
+    setMetrics([['—','Enter values within the input limits']]); return null;
+  }
+  const count=Math.ceil(length*.3048/.20);
+  const car=(speed,change=0)=>simulate(speed,250,length,2500,count,fraction=>
+    (side ? fraction>=point/100 : fraction<point/100) ? 1+change/100 : 1);
+  const cleanTrail=car(v), cleanLead=car(v+gain), draftTrail=car(v,trail), draftLead=car(v+gain,lead);
+  const rows=draftTrail.map(([x,speed,t],i)=>[x,draftLead[i][1],speed,t-draftLead[i][2],cleanTrail[i][2]-cleanLead[i][2]]);
+  const end=rows.at(-1);
+  setMetrics([[plus(end[4])+' s','Gap in clean air'],[plus(end[3])+' s','Gap with selected draft'],
+    [plus(end[4]-end[3])+' s','Time the trailing car gains vs. clean air']]);
+  return {rows,unit:'ft',names:['Lead car','Trailing car','Clean-air gap'],draft:true,marker:length*point/100};
+}
+const palette=[ink,green,orange];
+function chart(canvas,isTime) {
+  const scale=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+  if (!w || !h) return;
+  canvas.width=w*scale;canvas.height=h*scale;
+  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+  if(!view) return;
+  const {rows,unit,extra,draft,marker}=view;
+  const channels=isTime?(draft?[[3,1],[4,2]]:extra?[[3,0],[5,2]]:[[3,1]]):(extra?[[1,0],[2,1],[4,2]]:[[1,0],[2,1]]);
+  const values=rows.flatMap(row=>channels.map(([i])=>row[i]));
+  if(isTime) values.push(0);
+  const minimum=Math.min(...values),maximum=Math.max(...values);
+  const pad=Math.max((maximum-minimum)*.13,isTime?.004:2);
+  const min=minimum-pad,max=maximum+pad;
+  const left=55,right=w-13,top=24,bottom=h-33,last=rows.at(-1)[0];
+  const X=x=>left+x/last*(right-left),Y=y=>bottom-(y-min)/(max-min)*(bottom-top);
+  ctx.font='11px system-ui';ctx.fillStyle=muted;
+  ctx.fillText(isTime?'Time delta (s)':'Speed (mph)',left,13);
+  ctx.textAlign='right';
+  for(let i=0;i<=4;i++) {
+    const value=min+(max-min)*i/4, y=Y(value);
+    ctx.strokeStyle='#e3e8e3';ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+    ctx.fillText(value.toFixed(isTime?3:0),left-5,y+4);
+  }
+  if(isTime) {ctx.strokeStyle='#8b9b9a';ctx.beginPath();ctx.moveTo(left,Y(0));ctx.lineTo(right,Y(0));ctx.stroke();}
+  ctx.textAlign='center';
+  for(let i=0;i<=4;i++) {
+    const x=last*i/4;ctx.fillText(Math.round(x)+(i===4?' '+unit:''),X(x)-(i===4?9:0),h-11);
+  }
+  if (marker!==undefined) {
+    ctx.strokeStyle=muted;ctx.setLineDash([3,4]);ctx.beginPath();
+    ctx.moveTo(X(marker),top);ctx.lineTo(X(marker),bottom);ctx.stroke();ctx.setLineDash([]);
+  }
+  for(const [channel,color] of channels) {
+    ctx.strokeStyle=palette[color];ctx.lineWidth=2;ctx.setLineDash(color===2?[6,4]:[]);
+    ctx.beginPath();for(const [i,row] of rows.entries()) { if(i===0)ctx.moveTo(X(row[0]),Y(row[channel]));else ctx.lineTo(X(row[0]),Y(row[channel])); }ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if(cursor!==null) {
+    ctx.strokeStyle=muted;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X(cursor),top);ctx.lineTo(X(cursor),bottom);ctx.stroke();
+    for(const [channel,color] of channels) {
+      ctx.fillStyle=palette[color];ctx.beginPath();ctx.arc(X(cursor),Y(interp(rows,cursor,channel)),3.5,0,2*Math.PI);ctx.fill();
+    }
+  }
+}
+function renderCharts() {
+  chart(speedChart,false);chart(timeChart,true);
+  if(!view || cursor===null) {
+    $('readout').textContent=view?'Move across either chart, or focus it and use the arrow keys.':'';
+    return;
+  }
+  const {rows,unit,names,extra,draft}=view;
+  const values=(draft?names.slice(0,2):names).map((name,i)=>name+' '+interp(rows,cursor,[1,2,4][i]).toFixed(1)+' mph');
+  const delta=draft?'Draft gap '+plus(interp(rows,cursor,3))+' s · Clean-air gap '+plus(interp(rows,cursor,4))+' s':extra?'Equal-power gap '+plus(interp(rows,cursor,3))+' s · Added-power gap '+plus(interp(rows,cursor,5))+' s':'Time delta '+plus(interp(rows,cursor,3))+' s';
+  $('readout').textContent=Math.round(cursor)+' '+unit+' from exit · '+values.join(' · ')+' · '+delta;
+}
+function update() {
+  view=mode==='ginger'?ginger():mode==='draft'?draft():custom();
+  if(view && cursor!==null) cursor=Math.min(cursor,view.rows.at(-1)[0]);
+  $('legend').replaceChildren(...(view?.names??[]).map((name,i)=>{
+    const span=document.createElement('span');span.style.setProperty('--swatch',palette[i]);span.textContent=name;
+    if(i===2)span.className='dashed';return span;
+  }));
+  renderCharts();
+}
+function preset() { $('debt').value=dataset[$('example').value].debt.toFixed(3);cursor=null;update(); }
+$('example').addEventListener('change',preset);
+$('debt').addEventListener('input',update);
+document.querySelectorAll('#custom input, #draft input').forEach(e=>e.addEventListener('input',update));
+$('draftType').addEventListener('change',()=>{
+  const side=$('draftType').value==='side';
+  $('leadDrag').value=side?5:0;
+  $('trailDrag').value=side?-5:-20;
+  update();
+});
+document.querySelectorAll('[data-mode]').forEach(e=>e.addEventListener('click',()=>{
+  mode=e.dataset.mode;cursor=null;
+  for(const name of ['ginger','custom','draft']) { $(name).hidden=mode!==name;document.querySelector('[data-mode='+name+']').setAttribute('aria-pressed',String(mode===name)); }
+  update();
+}));
+for(const canvas of [speedChart,timeChart]) {
+  const inspect=e=>{
+    if(!view)return;const box=canvas.getBoundingClientRect();
+    cursor=view.rows.at(-1)[0]*Math.min(1,Math.max(0,(e.clientX-box.left-55)/(box.width-68)));renderCharts();
+  };
+  canvas.addEventListener('pointerdown',inspect);
+  canvas.addEventListener('pointermove',inspect);
+  canvas.addEventListener('keydown',e=>{
+    if(!view||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();const end=view.rows.at(-1)[0];
+    cursor=e.key==='Home'?0:e.key==='End'?end:Math.min(end,Math.max(0,(cursor??0)+(e.key==='ArrowRight'?1:-1)*end/40));renderCharts();
+  });
+}
+new ResizeObserver(renderCharts).observe(speedChart);
+preset();
+</script>
+</html>
